@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Geschützte Designvorschau</title>
+<style>
+body { margin: 0; background: #f4efe5; color: #252b21; font: 16px/1.55 system-ui, sans-serif }
+main { min-height: 100dvh; display: grid; place-content: center; padding: 24px; box-sizing: border-box }
+section { width: min(345px, 100%) }
+h1 { font: 42px/1.02 Georgia, serif; margin: 0 0 18px }
+form { display: grid; gap: 10px; margin-top: 20px }
+input, button { padding: 12px; font: inherit; border-radius: 0; border: 1px solid #74735c }
+button { background: #30382b; color: #faf5eb; cursor: pointer }
+input:focus-visible, button:focus-visible { outline: 2px solid #26799a; outline-offset: 3px }
+iframe { width: 100%; height: 100dvh; border: 0; display: block }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<main id="gate">
+<section aria-labelledby="gate-title">
+<h1 id="gate-title">Designvorschau</h1>
+<p id="status" role="status">Bitte den privaten Zugangscode eingeben.</p>
+<form id="unlock">
+<label for="access-code">Zugangscode</label>
+<input id="access-code" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false">
+<button>Vorschau öffnen</button>
+</form>
+<noscript>Für den privaten Zugriff muss JavaScript aktiviert sein.</noscript>
+</section>
+</main>
+<iframe id="view" title="Designvorschau" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+<script>
+(() => {
+  const files = ["data-00.txt","data-01.txt","data-02.txt","data-03.txt","data-04.txt","data-05.txt","data-06.txt"];
+  const nonce = 'rQjxxUOyLfg8mx62';
+  const frame = document.getElementById('view');
+  const gate = document.getElementById('gate');
+  const form = document.getElementById('unlock');
+  const field = document.getElementById('access-code');
+  const status = document.getElementById('status');
+  const button = form.querySelector('button');
+  const pageName = /^(de|en|ru|uk)(-(privacy|imprint))?\.html$/;
+  const sections = new Set(['home', 'approach', 'interest']);
+  const endScript = '</scr' + 'ipt>';
+  let data;
+
+  function bytes(encoded) {
+    return Uint8Array.from(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  }
+
+  function routeInFrame() {
+    document.addEventListener('click', event => {
+      const link = event.target.closest('a[href^="./"]');
+      if (!link) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const [page, anchor] = link.getAttribute('href').slice(2).split('#');
+      const section = anchor || (link.hasAttribute('data-locale') ? document.documentElement.dataset.currentScene : '');
+      parent.postMessage({type: 'orbi-review-page', page, section}, '*');
+    }, true);
+  }
+
+  function showPage(name, section) {
+    if (typeof name !== 'string' || !pageName.test(name) || !Object.hasOwn(data.pages, name)) return;
+    const anchor = sections.has(section) ? section : '';
+    let html = data.pages[name], css = data.css;
+    for (const [name, [type, encoded]] of Object.entries(data.assets)) {
+      const uri = 'data:' + type + ';base64,' + encoded;
+      html = html.replaceAll('./' + name, uri);
+      css = css.replaceAll('"' + name.slice('assets/'.length) + '"', '"' + uri + '"');
+    }
+    html = html
+      .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'">')
+      .replace('<link rel="stylesheet" href="./assets/launch.css">', () => '<style>' + css + '</style>')
+      .replace('<script defer src="./assets/launch.js">' + endScript, '')
+      .replace('<body data-mode="demo">', '<body data-mode="demo" data-in-review data-review-anchor="' + anchor + '">')
+      .replace('</body>', () => '<script>' + data.js + '\n(' + routeInFrame + ')();' + endScript + '</body>');
+    frame.srcdoc = html;
+    gate.hidden = true;
+    frame.hidden = false;
+  }
+
+  window.addEventListener('message', event => {
+    if (data && event.source === frame.contentWindow && event.data?.type === 'orbi-review-page') {
+      showPage(event.data.page, event.data.section);
+    }
+  });
+
+  const accessCode = /^[a-zA-Z0-9_-]{43}$/;
+
+  async function unlock(code) {
+    if (!accessCode.test(code)) {
+      status.textContent = 'Bitte den Zugangscode prüfen und erneut eingeben.';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = 'Vorschau wird geladen …';
+    try {
+      const key = await crypto.subtle.importKey('raw', bytes(code), 'AES-GCM', false, ['decrypt']);
+      const chunks = await Promise.all(files.map(async file => {
+        const response = await fetch(file, {credentials: 'omit', referrerPolicy: 'no-referrer'});
+        if (!response.ok) throw new Error('File unavailable');
+        return response.text();
+      }));
+      const payload = await crypto.subtle.decrypt({name:'AES-GCM', iv:bytes(nonce)}, key, bytes(chunks.join('')));
+      const decompressed = new Blob([payload]).stream().pipeThrough(new DecompressionStream('gzip'));
+      data = await new Response(decompressed).json();
+      field.value = '';
+      showPage('de.html');
+    } catch {
+      status.textContent = 'Vorschau konnte nicht geöffnet werden. Bitte den Zugangscode prüfen und erneut versuchen.';
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    unlock(field.value.trim());
+  });
+
+  const fragment = location.hash.slice(1);
+  if (accessCode.test(fragment)) unlock(fragment);
+})();
+</script>
+</body>
+</html>
