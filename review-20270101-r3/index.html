@@ -91,8 +91,10 @@ iframe { width: 100%; height: 100dvh; border: 0; display: block }
     }
   });
 
+  const accessCode = /^[a-zA-Z0-9_-]{43}$/;
+
   async function unlock(code) {
-    if (!/^[a-zA-Z0-9_-]{43}$/.test(code)) {
+    if (!accessCode.test(code)) {
       status.textContent = 'Bitte den Zugangscode prüfen und erneut eingeben.';
       return;
     }
@@ -121,6 +123,9 @@ iframe { width: 100%; height: 100dvh; border: 0; display: block }
     event.preventDefault();
     unlock(field.value.trim());
   });
+
+  const fragment = location.hash.slice(1);
+  if (accessCode.test(fragment)) unlock(fragment);
 })();
 </script>
 </body>
